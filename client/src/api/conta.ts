@@ -5,6 +5,7 @@ export interface Usuario {
   nome: string;
   email: string;
   admin?: boolean; // painel admin (so leitura)
+  exigeCpf?: boolean; // conta nova sem CPF (ex.: Google): pedir antes de usar
 }
 
 export interface Situacao {
@@ -52,11 +53,13 @@ export interface DadosPix {
 }
 
 export const contaApi = {
-  cadastro: (b: { nome: string; email: string; senha: string }) =>
-    api<{ token: string; usuario: Usuario }>("/auth/cadastro", { method: "POST", body: JSON.stringify(b) }),
-  login: (b: { email: string; senha: string }) => api<{ token: string; usuario: Usuario }>("/auth/login", { method: "POST", body: JSON.stringify(b) }),
+  cadastro: (b: { nome: string; email: string; senha: string; cpf: string; dispositivo: string }) =>
+    api<{ token: string; usuario: Usuario; aviso?: string | null }>("/auth/cadastro", { method: "POST", body: JSON.stringify(b) }),
+  login: (b: { email: string; senha: string; dispositivo: string }) => api<{ token: string; usuario: Usuario }>("/auth/login", { method: "POST", body: JSON.stringify(b) }),
+  informarCpf: (cpf: string) => api<{ ok: boolean; aviso?: string | null }>("/auth/cpf", { method: "POST", body: JSON.stringify({ cpf }) }),
   eu: () => api<{ usuario: Usuario; situacao: Situacao }>("/auth/eu"),
-  google: (credential: string) => api<{ token: string; usuario: Usuario }>("/auth/google", { method: "POST", body: JSON.stringify({ credential }) }),
+  google: (credential: string, dispositivo: string) =>
+    api<{ token: string; usuario: Usuario }>("/auth/google", { method: "POST", body: JSON.stringify({ credential, dispositivo }) }),
   configAuth: () => api<{ googleClientId: string | null }>("/auth/config"),
 };
 

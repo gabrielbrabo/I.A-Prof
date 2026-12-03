@@ -20,10 +20,10 @@ export interface PedidoConexao {
   emailDev: string; // e-mail do D.E.V mascarado
 }
 export type RespostaConectar =
-  | { conectado: true; nome: string; escolas: string[] }
+  | { conectado: true; nome: string; escolas: string[]; contaUnida?: string | null }
   | { conectado: false; pendente: true; pedido: PedidoConexao; nomeDev: string };
 export type SituacaoPedido =
-  | { status: "conectado"; nome: string | null; escolas: string[] }
+  | { status: "conectado"; nome: string | null; escolas: string[]; contaUnida?: string | null }
   | { status: "pendente"; pedido: PedidoConexao }
   | { status: "expirado" | "cancelado" | "nenhum" };
 

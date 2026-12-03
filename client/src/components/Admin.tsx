@@ -90,6 +90,19 @@ export default function Admin() {
                 <span className="font-semibold text-slate-900">{u.nome}</span>
                 <span className="text-xs text-slate-500">{u.email}</span>
                 {!!u.emailsLigados?.length && <span className="text-xs text-slate-500">· também entra com {u.emailsLigados.join(", ")}</span>}
+                {!!u.duplicadas?.length && (
+                  <span
+                    className="rounded-full bg-orange-100 px-2 py-0.5 text-[11px] font-semibold text-orange-800"
+                    title={u.duplicadas.map((x) => `${x.email} (${x.motivo})`).join("\n")}
+                  >
+                    ⚠️ possível conta duplicada: {u.duplicadas.map((x) => `${x.email} (${x.motivo})`).join(", ")}
+                  </span>
+                )}
+                {!!u.unidasAuto?.length && (
+                  <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-semibold text-sky-800">
+                    🔗 unida automaticamente: {u.unidasAuto.map((x) => `${x.email} (${x.motivo})`).join(", ")}
+                  </span>
+                )}
                 <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${corAcesso(u.acesso)}`}>
                   {u.acesso === "assinante" ? u.planoNome ?? "Assinante" : u.acesso === "teste" ? "Teste" : "Sem acesso"}
                 </span>

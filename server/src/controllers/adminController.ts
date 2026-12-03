@@ -71,9 +71,25 @@ export async function usuarios(req: Request, res: Response) {
   const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
   const filtro = q ? { $or: [{ nome: { $regex: q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" } }, { email: { $regex: q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" } }] } : {};
   // contas ligadas (mesmo professor, outro e-mail) aparecem dentro da principal, nao como outro professor
-  const lista = await Usuario.find({ ...filtro, contaPrincipal: null }).select("nome email createdAt diario diarioCpf diarioPedido creditosCentavos").sort({ createdAt: -1 }).limit(300).lean();
+  const lista = await Usuario.find({ ...filtro, contaPrincipal: null }).select("nome email createdAt diario diarioCpf diarioPedido creditosCentavos dispositivos suspeitas").sort({ createdAt: -1 }).limit(300).lean();
   const ids = lista.map((u) => u._id);
   const ligadas = await Usuario.find({ contaPrincipal: { $in: ids } }).select("email contaPrincipal").lean();
+  // Possiveis contas duplicadas (o mesmo professor com outro e-mail): mesmo aparelho ou mesmo nome
+  const normNome = (n: string) => n.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+  const porNome = new Map<string, string[]>();
+  const porAparelho = new Map<string, string[]>();
+  for (const u of lista) {
+    const n = normNome(u.nome);
+    if (n.split(" ").length >= 2) porNome.set(n, [...(porNome.get(n) ?? []), u.email]);
+    for (const d of (u as { dispositivos?: string[] }).dispositivos ?? []) porAparelho.set(d, [...(porAparelho.get(d) ?? []), u.email]);
+  }
+  const duplicadasDe = (u: (typeof lista)[number]) => {
+    const r = new Map<string, string>();
+    for (const e of porNome.get(normNome(u.nome)) ?? []) if (e !== u.email) r.set(e, "mesmo nome");
+    for (const d of (u as { dispositivos?: string[] }).dispositivos ?? []) for (const e of porAparelho.get(d) ?? []) if (e !== u.email) r.set(e, "mesmo aparelho");
+    for (const s of ((u as { suspeitas?: Array<{ email: string; motivo: string; ligada?: boolean }> }).suspeitas ?? []).filter((x) => !x.ligada)) r.set(s.email, s.motivo);
+    return [...r].map(([email, motivo]) => ({ email, motivo }));
+  };
   const [aulas, ativs, planos, correcoes, listaPlanos, enviadas] = await Promise.all([
     contarPor(RegistroAula, ids),
     contarPor(Atividade, ids),
@@ -101,6 +117,8 @@ export async function usuarios(req: Request, res: Response) {
         nome: u.nome,
         email: u.email,
         emailsLigados: ligadas.filter((x) => String(x.contaPrincipal) === id).map((x) => x.email),
+        duplicadas: duplicadasDe(u),
+        unidasAuto: ((u as { suspeitas?: Array<{ email: string; motivo: string; ligada?: boolean }> }).suspeitas ?? []).filter((x) => x.ligada).map((x) => ({ email: x.email, motivo: x.motivo })),
         criadoEm: (u as { createdAt?: Date }).createdAt ?? null,
         acesso: s?.acesso ?? null,
         planoNome: s?.planoNome ?? null,

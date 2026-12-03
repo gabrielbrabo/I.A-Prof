@@ -20,6 +20,7 @@ export function gerarToken(usuarioId: string): string {
 // Conta ligada (mesmo professor com dois e-mails): o login de qualquer uma abre a conta principal.
 // Cache curto para nao consultar o banco a cada requisicao.
 const principalCache = new Map<string, { id: string; ate: number }>();
+export const limparCacheConta = (usuarioId: string) => principalCache.delete(usuarioId);
 export async function contaEfetiva(usuarioId: string): Promise<string> {
   const c = principalCache.get(usuarioId);
   if (c && c.ate > Date.now()) return c.id;

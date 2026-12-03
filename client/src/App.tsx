@@ -28,6 +28,8 @@ import { reais } from "./api/conta";
 import WhatsAppButton from "./components/WhatsAppButton";
 import Admin from "./components/Admin";
 import AvisoDevCaiu from "./components/AvisoDevCaiu";
+import { AvisoContaUnida, ModalCpf } from "./components/ContaUnica";
+import { guardarAvisoConta, lerAvisoConta } from "./lib/dispositivo";
 
 const QTD_PERIODOS: Record<TipoPeriodo, number> = { bimestre: 4, trimestre: 3, semestre: 2 };
 
@@ -77,6 +79,8 @@ function Painel() {
   // Conexao com o D.E.V (Diario escolar): botao embaixo do nome do professor
   const [diario, setDiario] = useState<SituacaoDiario | null>(null);
   const [modalDiario, setModalDiario] = useState(false);
+  // contas do mesmo professor unidas (cadastro com CPF ja usado / mesmo D.E.V): aviso uma vez
+  const [avisoConta, setAvisoConta] = useState<string | null>(() => lerAvisoConta());
   // conexao com o D.E.V caiu: avisa ao abrir o app (ate conectar de novo)
   const [avisoDevCaiu, setAvisoDevCaiu] = useState(false);
   // "Como usar" e tour guiado (o tour aparece sozinho na primeira entrada de cada professor)
@@ -785,7 +789,7 @@ function Painel() {
           />
         )}
       </main>
-      {boasVindas && (
+      {boasVindas && !usuario?.exigeCpf && (
         <BoasVindas
           professorNome={usuario?.nome}
           diario={diario}
@@ -839,6 +843,19 @@ function Painel() {
           onFechar={() => setSemLimite(null)}
         />
       )}
+      {usuario?.exigeCpf && (
+        <ModalCpf
+          onPronto={(aviso) => {
+            if (aviso) {
+              guardarAvisoConta(aviso);
+              window.location.reload(); // traz os dados da outra conta
+              return;
+            }
+            carregarConta();
+          }}
+        />
+      )}
+      {avisoConta && !usuario?.exigeCpf && <AvisoContaUnida texto={avisoConta} onFechar={() => setAvisoConta(null)} />}
       {avisoDevCaiu && !diario?.conectado && !modalDiario && (
         <AvisoDevCaiu
           onEntendi={() => setAvisoDevCaiu(false)}

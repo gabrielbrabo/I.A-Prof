@@ -34,6 +34,15 @@ const usuarioSchema = new Schema(
     diarioSaiu: { type: Boolean, default: false },
     // Conta LIGADA a outra (mesmo professor com dois e-mails): entrar com esta conta abre a conta principal.
     contaPrincipal: { type: Schema.Types.ObjectId, ref: "Usuario", default: null, index: true },
+    // ---- uma conta por professor (teste gratis nao reinicia trocando de e-mail) ----
+    cpfHash: { type: String, default: null, index: true }, // CPF informado no cadastro (so o hash)
+    exigeCpf: { type: Boolean, default: false }, // contas novas sem CPF (ex.: Google): o app pede antes de usar
+    dispositivos: { type: [String], default: [] }, // aparelhos usados para entrar (codigo gerado no navegador)
+    testeHerdado: { type: Boolean, default: false }, // o teste veio de outra conta do mesmo professor: sem dias novos
+    suspeitas: {
+      type: [{ email: String, motivo: String, ligada: Boolean, em: Date, _id: false }],
+      default: [],
+    }, // outras contas parecidas (painel admin)
     // Pedido de conexao aguardando o professor aprovar dentro do D.E.V (e-mail da conta diferente do D.E.V)
     diarioPedido: {
       id: { type: String, default: null },

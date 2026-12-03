@@ -7,6 +7,8 @@ export interface LinhaAdmin {
   nome: string;
   email: string;
   emailsLigados?: string[]; // outros e-mails do mesmo professor (contas ligadas)
+  duplicadas?: Array<{ email: string; motivo: string }>; // possiveis contas do mesmo professor (mesmo aparelho/nome)
+  unidasAuto?: Array<{ email: string; motivo: string }>; // contas que o sistema juntou sozinho (mesmo CPF / D.E.V)
   criadoEm: string | null;
   acesso: "teste" | "assinante" | "bloqueado" | null;
   planoNome: string | null;

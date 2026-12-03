@@ -1,4 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { guardarAvisoConta } from "../lib/dispositivo";
+
+// Mesmo D.E.V em outra conta: o servidor juntou as contas -> recarrega com o aviso (dados das duas)
+const contaUnida = (u: string) => {
+  guardarAvisoConta(`Encontramos sua outra conta do I.A Prof (${u}) ligada ao mesmo D.E.V e juntamos as duas: suas aulas e atividades estão aqui e o teste grátis continua de onde parou.`);
+  window.location.reload();
+};
 import { diarioApi, PedidoConexao, SituacaoDiario } from "../api/diario";
 
 const fmtTempo = (ms: number) => {
@@ -38,7 +45,10 @@ function AguardandoAprovacao({
       try {
         const r = await diarioApi.pedido();
         if (!vivo) return;
-        if (r.status === "conectado") onConectou(r.nome, r.escolas);
+        if (r.status === "conectado") {
+          if (r.contaUnida) return contaUnida(r.contaUnida);
+          onConectou(r.nome, r.escolas);
+        }
         else if (r.status !== "pendente") setExpirou(true);
       } catch (e) {
         if (vivo) setErro(e instanceof Error ? e.message : "Erro ao verificar a conexão");
@@ -156,6 +166,7 @@ export function ModalConectarDiario({
         onMudou({ ...situacao, pedido: r.pedido });
         return;
       }
+      if ("contaUnida" in r && r.contaUnida) return contaUnida(r.contaUnida);
       onMudou({ ...situacao, ...r, conectado: true, pedido: null });
       onFechar();
     } catch (e2) {

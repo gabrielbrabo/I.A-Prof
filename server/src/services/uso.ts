@@ -156,7 +156,10 @@ export async function situacaoDoUsuario(usuarioId: string): Promise<Situacao> {
   const agora = Date.now();
   // Fim do teste: o que estiver salvo ou cadastro + TESTE.dias (contas antigas ganham o prazo novo)
   const criadoEm = new Date((u as { createdAt?: Date }).createdAt ?? u.testeAte).getTime();
-  const testeAte = new Date(Math.max(new Date(u.testeAte).getTime(), criadoEm + TESTE.dias * 86400000));
+  // teste herdado de outra conta do mesmo professor (mesmo CPF/D.E.V/aparelho): vale so o prazo salvo, sem dias novos
+  const testeAte = (u as { testeHerdado?: boolean }).testeHerdado
+    ? new Date(u.testeAte)
+    : new Date(Math.max(new Date(u.testeAte).getTime(), criadoEm + TESTE.dias * 86400000));
   const diasRestantes = Math.max(0, Math.ceil((testeAte.getTime() - agora) / 86400000));
   // aulas e atividades do teste contam separado: o teste vale enquanto houver prazo e sobrar uma das duas
   const aulasOk = (u.testeAulas ?? 0) < TESTE.aulas;

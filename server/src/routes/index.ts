@@ -34,6 +34,7 @@ router.post("/webhooks/pagamentos", h(ass.webhook));
 // ---------- Daqui para baixo: precisa estar logado ----------
 router.use(proteger);
 router.get("/auth/eu", h(auth.eu));
+router.post("/auth/cpf", h(auth.informarCpf));
 
 // Painel admin (so leitura; so os e-mails de ADMIN_EMAILS)
 router.get("/admin/usuarios", adm.exigirAdmin, h(adm.usuarios));

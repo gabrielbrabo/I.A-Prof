@@ -10,8 +10,8 @@ import { diarioLigado } from "../config/env";
 // Integracao com o Diario escolar: conectar a conta, listar turmas e enviar a aula salva.
 
 // CPF do D.E.V guardado so como hash (identifica o professor sem guardar o CPF)
-const SAL_CPF = process.env.DIARIO_CPF_SAL || "iaprof-dev-cpf-v1";
-export const hashCpf = (cpf: string) => createHash("sha256").update(`${SAL_CPF}:${cpf.replace(/\D/g, "")}`).digest("hex");
+import { hashCpf, contaComCpf, ligarContas, mascararEmail as mascarar } from "../services/contas";
+export { hashCpf };
 const SEM_CONEXAO = { token: null, nome: null, escolas: [], conectadoEm: null };
 
 export async function tokenDo(usuarioId: string) {
@@ -79,9 +79,6 @@ export async function conectar(req: Request, res: Response) {
   if (eu?.diarioCpf && eu.diarioCpf !== h) {
     return res.status(409).json({ message: "Sua conta do I.A Prof já está ligada ao D.E.V de outro professor. Cada conta só conecta o D.E.V do próprio professor. Se precisar trocar, fale com o suporte." });
   }
-  if (await Usuario.exists({ diarioCpf: h, _id: { $ne: req.usuarioId } })) {
-    return res.status(409).json({ message: "Este D.E.V já está conectado a outra conta do I.A Prof. Cada professor conecta o seu D.E.V em uma única conta." });
-  }
   try {
     const r = await diario.vincular(p.data.cpf, p.data.senha, { email: eu?.email ?? "", nome: eu?.nome ?? "" });
     if (r.pendente) {
@@ -90,14 +87,27 @@ export async function conectar(req: Request, res: Response) {
       await Usuario.updateOne({ _id: req.usuarioId }, { $set: { diarioPedido: { id: r.pedido.id, expiraEm, cpfHash: h, emailDev: r.emailDev || null } } });
       return res.json({ conectado: false, pendente: true, pedido: { id: r.pedido.id, expiraEm: expiraEm.toISOString(), agora: new Date().toISOString(), emailDev: r.emailDev || "" }, nomeDev: r.nome });
     }
+    // mesmo D.E.V (CPF + senha conferidos) em outra conta do I.A Prof: e o mesmo professor -> junta as contas
+    const unida = await unirMesmoDev(req.usuarioId!, h);
     await Usuario.updateOne({ _id: req.usuarioId }, { $set: { diarioCpf: h, diarioSaiu: false, diarioPedido: SEM_PEDIDO, diario: { token: r.token, nome: r.nome, escolas: r.escolas ?? [], conectadoEm: new Date() } } });
-    res.json({ conectado: true, nome: r.nome, escolas: r.escolas ?? [] });
+    res.json({ conectado: true, nome: r.nome, escolas: r.escolas ?? [], contaUnida: unida });
   } catch (e) {
     // duas contas tentando o mesmo D.E.V ao mesmo tempo: o indice unico barra a segunda
     if ((e as { code?: number }).code === 11000) return res.status(409).json({ message: "Este D.E.V já está conectado a outra conta do I.A Prof." });
     if (e instanceof ErroDiario && e.status === 401) return res.status(400).json({ message: e.message });
     return tratarErro(res, req.usuarioId!, e);
   }
+}
+
+// O D.E.V conferiu CPF e senha: se outra conta do I.A Prof tem o mesmo CPF, e o mesmo professor.
+// Junta a outra nesta (a que ele esta usando fica como principal; o teste continua de onde parou).
+async function unirMesmoDev(usuarioId: string, h: string): Promise<string | null> {
+  const outra = await contaComCpf(h, usuarioId);
+  let r: Awaited<ReturnType<typeof ligarContas>> = null;
+  if (outra && String(outra._id) !== usuarioId) r = await ligarContas(outra._id, usuarioId, "dev");
+  // contas ligadas a esta que ainda guardam o mesmo D.E.V: o D.E.V fica so na principal (indice unico)
+  await Usuario.updateMany({ diarioCpf: h, _id: { $ne: usuarioId }, contaPrincipal: usuarioId }, { $unset: { diarioCpf: 1 } });
+  return r ? mascarar(r.antiga) : null;
 }
 
 // GET /api/diario/pedido -> o professor ja aprovou no D.E.V? (a tela pergunta a cada poucos segundos)
@@ -111,12 +121,12 @@ export async function situacaoPedido(req: Request, res: Response) {
       const h = ped.cpfHash!;
       // mesmas travas da conexao direta: 1 D.E.V por conta e cada D.E.V em uma conta so
       if (u?.diarioCpf && u.diarioCpf !== h) return res.status(409).json({ status: "erro", message: "Sua conta do I.A Prof já está ligada ao D.E.V de outro professor." });
-      if (await Usuario.exists({ diarioCpf: h, _id: { $ne: req.usuarioId } })) return res.status(409).json({ status: "erro", message: "Este D.E.V já está conectado a outra conta do I.A Prof." });
+      const unida = await unirMesmoDev(req.usuarioId!, h);
       await Usuario.updateOne(
         { _id: req.usuarioId },
         { $set: { diarioCpf: h, diarioSaiu: false, diarioPedido: SEM_PEDIDO, diario: { token: r.token, nome: r.nome ?? null, escolas: r.escolas ?? [], conectadoEm: new Date() } } }
       );
-      return res.json({ status: "conectado", nome: r.nome ?? null, escolas: r.escolas ?? [] });
+      return res.json({ status: "conectado", nome: r.nome ?? null, escolas: r.escolas ?? [], contaUnida: unida });
     }
     if (r.status === "pendente" && ped.expiraEm && ped.expiraEm.getTime() > Date.now()) return res.json({ status: "pendente", pedido: pedidoAberto(u) });
     // expirou, foi cancelado ou ja usado: limpa

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { cpfValido, guardarAvisoConta, idDispositivo, mascaraCpf } from "../lib/dispositivo";
 import { contaApi } from "../api/conta";
 import { salvarToken } from "../lib/sessao";
 import InstalarApp from "./InstalarApp";
@@ -33,6 +34,7 @@ export default function Entrar({ onEntrou }: { onEntrou: () => void }) {
   const [nome, setNome] = useState("");
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
+  const [cpf, setCpf] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const botaoGoogle = useRef<HTMLDivElement>(null);
@@ -64,7 +66,7 @@ export default function Entrar({ onEntrou }: { onEntrou: () => void }) {
             setErro(null);
             setEnviando(true);
             try {
-              const r = await contaApi.google(credential);
+              const r = await contaApi.google(credential, idDispositivo());
               salvarToken(r.token);
               entrou.current();
             } catch (e) {
@@ -88,7 +90,12 @@ export default function Entrar({ onEntrou }: { onEntrou: () => void }) {
     setErro(null);
     setEnviando(true);
     try {
-      const r = modo === "login" ? await contaApi.login({ email, senha }) : await contaApi.cadastro({ nome, email, senha });
+      if (modo === "cadastro" && !cpfValido(cpf)) throw new Error("CPF inválido. Confira os números.");
+      const r =
+        modo === "login"
+          ? await contaApi.login({ email, senha, dispositivo: idDispositivo() })
+          : await contaApi.cadastro({ nome, email, senha, cpf, dispositivo: idDispositivo() });
+      if ("aviso" in r) guardarAvisoConta(r.aviso as string | null);
       salvarToken(r.token);
       onEntrou();
     } catch (e2) {
@@ -125,6 +132,20 @@ export default function Entrar({ onEntrou }: { onEntrou: () => void }) {
             <label className="block text-xs font-medium text-slate-500">
               Nome
               <input className={campo} value={nome} onChange={(e) => setNome(e.target.value)} autoComplete="name" required />
+            </label>
+          )}
+          {modo === "cadastro" && (
+            <label className="block text-xs font-medium text-slate-500">
+              CPF
+              <input
+                className={campo}
+                value={cpf}
+                onChange={(e) => setCpf(mascaraCpf(e.target.value))}
+                inputMode="numeric"
+                placeholder="000.000.000-00"
+                required
+              />
+              <span className="mt-0.5 block text-[11px] font-normal text-slate-400">Um teste grátis por professor. Guardamos só um código do CPF, nunca o número.</span>
             </label>
           )}
           <label className="block text-xs font-medium text-slate-500">

@@ -1,16 +1,13 @@
 import mongoose from "mongoose";
 import { connectDb } from "../config/db";
+import { ligarContas } from "../services/contas";
 import { Usuario } from "../models/Usuario";
 import { Assinatura } from "../models/Assinatura";
 import { Atividade } from "../models/Atividade";
-import { CompraCredito } from "../models/CompraCredito";
 import { Correcao } from "../models/Correcao";
-import { EnvioPlano } from "../models/EnvioPlano";
-import { PerfilAtividade } from "../models/PerfilAtividade";
 import { PlanoCurso } from "../models/PlanoCurso";
 import { RegistroAula } from "../models/RegistroAula";
 import { Turma } from "../models/Turma";
-import { UsoMensal } from "../models/UsoMensal";
 
 // Junta duas contas do MESMO professor (ex.: criou outra conta com outro e-mail).
 // Tudo da conta ANTIGA passa para a NOVA: aulas, atividades, correcoes, planos, turmas, consumo de I.A,
@@ -37,10 +34,24 @@ async function main() {
     process.exit(1);
   }
   await connectDb();
-  const antiga = await Usuario.findOne({ email: de });
-  const nova = await Usuario.findOne({ email: para });
-  if (!antiga) throw new Error(`Conta antiga não encontrada: ${de}`);
-  if (!nova) throw new Error(`Conta nova não encontrada: ${para}`);
+  // mostra em QUAL banco esta procurando (sem senha) — o erro mais comum e rodar no banco local/de teste
+  const c = mongoose.connection;
+  console.log(`Banco: ${c.host} / ${c.name} — ${await Usuario.estimatedDocumentCount()} conta(s)`);
+  const achar = async (email: string, qual: string) => {
+    // aceita maiusculas/espacos invisiveis vindos de copiar e colar
+    const limpo = email.replace(/[\s\u200B-\u200D\uFEFF"'<>]/g, "");
+    const esc = limpo.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const u = (await Usuario.findOne({ email: limpo })) ?? (await Usuario.findOne({ email: { $regex: `^\\s*${esc}\\s*$`, $options: "i" } }));
+    if (u) return u;
+    const parecidas = await Usuario.find({ email: { $regex: esc.split("@")[0].slice(0, 6), $options: "i" } }).select("email").limit(5).lean();
+    throw new Error(
+      `Conta ${qual} não encontrada neste banco: ${limpo}` +
+        (parecidas.length ? `\nParecidas: ${parecidas.map((x) => x.email).join(", ")}` : "") +
+        `\nConfira se a MONGODB_URI aponta para o MESMO banco que você vê no MongoDB (nome do banco: "${c.name}").`
+    );
+  };
+  const antiga = await achar(de, "antiga");
+  const nova = await achar(para, "nova");
   const A = antiga._id;
   const N = nova._id;
   if (nova.contaPrincipal) throw new Error(`A conta ${para} já está ligada a outra conta. Use como --para a conta principal.`);
@@ -75,36 +86,8 @@ async function main() {
     return;
   }
 
-  // 1) dados do professor
-  for (const m of [RegistroAula, Atividade, Correcao, PlanoCurso, Turma, CompraCredito, EnvioPlano] as mongoose.Model<any>[]) {
-    await m.updateMany({ usuario: A }, { $set: { usuario: N } });
-  }
-  // 2) consumo de I.A: soma ciclos iguais (ex.: "teste"), move os outros
-  for (const u of await UsoMensal.find({ usuario: A }).lean()) {
-    const campos = { custoCentavos: u.custoCentavos ?? 0, chamadas: u.chamadas ?? 0, aulas: u.aulas ?? 0, atividades: u.atividades ?? 0, correcoes: u.correcoes ?? 0 };
-    await UsoMensal.updateOne({ usuario: N, mes: u.mes }, { $inc: campos }, { upsert: true });
-  }
-  await UsoMensal.deleteMany({ usuario: A });
-  // 3) perfil de atividades (o que a I.A aprendeu): fica o da antiga se a nova ainda nao tem
-  if (!(await PerfilAtividade.exists({ usuario: N }))) await PerfilAtividade.updateOne({ usuario: A }, { $set: { usuario: N } });
-  else await PerfilAtividade.deleteOne({ usuario: A });
-  // 4) assinatura: so move se a nova nao tem
-  if (assA && !assN) await Assinatura.updateOne({ usuario: A }, { $set: { usuario: N } });
-  // 5) D.E.V: se so a antiga estava ligada, a ligacao passa para a nova
-  const dev = !nova.diarioCpf && antiga.diarioCpf ? { diarioCpf: antiga.diarioCpf, diario: antiga.diario, diarioSaiu: false } : {};
-  if (dev.diarioCpf) await Usuario.updateOne({ _id: A }, { $unset: { diarioCpf: 1 } });
-  // 6) teste gratis continua de onde parou + creditos somados
-  await Usuario.collection.updateOne(
-    { _id: N },
-    {
-      $set: { testeAulas, testeAtividades, testeAte, createdAt: criadoEm, ...dev },
-      $inc: { creditosCentavos: antiga.creditosCentavos ?? 0 },
-    }
-  );
-  // 7) conta antiga: fica LIGADA a nova (entrar com ela abre a nova) — ou e apagada com --apagarAntiga
-  await Usuario.updateMany({ contaPrincipal: A }, { $set: { contaPrincipal: N } }); // contas que ja eram ligadas a antiga
-  if (apagarAntiga) await Usuario.deleteOne({ _id: A });
-  else await Usuario.updateOne({ _id: A }, { $set: { contaPrincipal: N, creditosCentavos: 0, diario: { token: null, nome: null, escolas: [], conectadoEm: null } } });
+  // mesma rotina usada quando o sistema detecta sozinho (mesmo CPF / mesmo D.E.V)
+  await ligarContas(A, N, "manual", apagarAntiga);
 
   console.log(
     `\nPronto: tudo da conta ${de} está na conta ${para}.` +
